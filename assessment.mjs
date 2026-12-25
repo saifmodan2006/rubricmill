@@ -13,10 +13,10 @@ Infer the title and seniority. Use the same language as the job description. Ret
 title: concise job title, at most 100 characters.
 target: summarize the real job responsibilities being tested and how to score the rubric.
 scenario: create a realistic fictional situation using role-specific constraints and terminology.
-task: address the candidate directly. Specify deliverables, a decision, a trade-off and how to verify it. Feasible in ${minutes} minutes.
+task: address the candidate directly. Give them one deliverable, one decision, a trade-off and a verification step. Keep the work feasible in ${minutes} minutes. Use only the supplied materials.
 materials: supply all necessary fictional data as a compact pipe-separated table with one header and 3-6 records, no separator row, no leading/trailing pipes. Use case notes or inputs if qualitative. No missing attachments.
 policy: allow optional AI assistance. Ask for verification and disclosure relevant to this exact task.
-strong and weak: matching rubric for three specific competencies. In each field write three lines, each with the same criterion name followed by concrete observable evidence for that performance level. Define partial credit in target. Score job-relevant evidence only.
+strong and weak: matching rubric for three specific competencies. In each field write three lines, each with the same criterion name followed by concrete observable evidence for that performance level. Define partial credit in target and accept different defensible decisions when the evidence supports them. Score job-relevant evidence only.
 questions: exactly three unnumbered interview questions on separate lines for a 15-minute discussion. Ask about a specific input, verification, and a changed constraint. No headings or markdown.
 Job description as JSON: ${JSON.stringify(description)}`;
 }
