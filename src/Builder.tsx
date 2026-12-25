@@ -1,5 +1,5 @@
 import { Dictation } from "./Dictation";
-import { RoleResearch } from "./RoleResearch";
+import { RoleResearch, type ResearchSource } from "./RoleResearch";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Clipboard, FileDown, Clock3, FileText, FolderOpen, ListChecks, MessageSquareText, LoaderCircle, Printer, Save, Trash2 } from "lucide-react";
 import { defaultFields, makePack, exportPack, roleNames, roles, type Fields, type Pack, type Role } from "./packs";
@@ -34,6 +34,7 @@ function initialFields(): Input {
 
 export function Builder() {
   const [fields, setFields] = useState(initialFields);
+  const [research, setResearch] = useState<ResearchSource[]>([]);
   const [pack, setPack] = useState<Pack | null>(null);
   const [packFields, setPackFields] = useState<Input>(fields);
   const [audience, setAudience] = useState<Audience>("candidate");
@@ -76,22 +77,23 @@ export function Builder() {
     setError("");
     setNotice("");
     try {
+      const findings = research.map(({title, excerpt}) => ({title, excerpt}));
       let result: Pack;
       if (provider === "device") {
-        result = await devicePack(fields.description, fields.minutes, controller.signal);
+        result = await devicePack(fields.description, fields.minutes, controller.signal, findings);
       } else {
-      const response = await fetch("/api/assessment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify(fields),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        setError(data.error || "Generation failed. Please try again.");
-        return;
-      }
-      result = data;
+        const response = await fetch("/api/assessment", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify(findings.length ? {...fields, findings} : fields),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          setError(data.error || "Generation failed. Please try again.");
+          return;
+        }
+        result = data;
       }
       setPack(result);
       setPackFields(fields);
@@ -158,6 +160,7 @@ export function Builder() {
     setError("");
     setFields({ description: item.fields.description, minutes: item.fields.minutes });
     setPackFields(item.fields);
+    setResearch([]);
     setActive(item.id);
     setAudience("candidate");
     setNotice("Saved draft opened.");
@@ -195,6 +198,7 @@ export function Builder() {
             <label htmlFor="job">Job description</label>
             <button type="button" disabled={busy || dictating} className="mini-button" onClick={() => {
               setFields({ ...fields, description: defaultFields.title + "\n" + defaultFields.description });
+              setResearch([]);
               setError("");
             }}>Load sample</button>
           </div>
@@ -216,11 +220,12 @@ export function Builder() {
             {busy ? <><LoaderCircle className="spin" size={18} /> Generating assessment…</> :
               <>{pack ? "Regenerate assessment" : "Generate assessment"} <ArrowRight size={18} /></>}
           </button>
+          {research.length > 0 && <p className="research-count">{research.length} research {research.length === 1 ? "finding" : "findings"} selected for generation.</p>}
           {busy && <button type="button" className="mini-button cancel" onClick={() => pending.current?.abort()}>Cancel generation</button>}
           {error && <p role="alert">{error}</p>}
           <p className="privacy">{provider === "offline" ? "Cloud generation is unavailable. Edit a sample pack or use a browser with a ready on-device model." : provider === "checking" ? "Checking AI availability…" : provider === "device" ? "Generation runs on this device. Saving uploads your description and pack." : "Generation sends the description to " + provider + ". Omit confidential details."}</p>
         </form>
-        {hosted && <RoleResearch />}
+        {hosted && <RoleResearch selected={research} setSelected={setResearch} locked={busy} />}
         <div className="panel library">
           <h2><FolderOpen size={18} /> Saved drafts</h2>
           {syncError && <p role="alert">{syncError} <button type="button" className="mini-button" onClick={() => sync("GET")}>Reload library</button></p>}

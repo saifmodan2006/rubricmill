@@ -355,6 +355,10 @@ th, td { padding: 7px; border-bottom: 1px solid var(--line); overflow-wrap: anyw
 .role-research li { border-top: 1px solid var(--line); padding-block: 10px; }
 .role-research li a { display: block; color: var(--blue); font-weight: 750; overflow-wrap: anywhere; }
 .role-research li a:hover { text-decoration: underline; }
+.research-count, .research-selection { color: var(--muted); font-size: .8rem; }
+.research-selection { margin-top: 10px; }
+.role-research .research-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.role-research .research-checkbox input { width: 17px; height: 17px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: var(--blue); }
 @media (max-width: 840px) {
   .role-research + .library { grid-row: 4; }
   .role-research { grid-row: 3; }

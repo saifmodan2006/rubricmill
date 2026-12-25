@@ -1,4 +1,4 @@
-import { fields, schema, prompt } from "../assessment.mjs";
+import { fields, schema, prompt, type Finding } from "../assessment.mjs";
 import type { Pack } from "./packs";
 
 type Model = {
@@ -16,11 +16,11 @@ export async function deviceReady() {
   catch { return false; }
 }
 
-export async function devicePack(description: string, minutes: number, signal: AbortSignal): Promise<Pack> {
+export async function devicePack(description: string, minutes: number, signal: AbortSignal, findings: Finding[] = []): Promise<Pack> {
   if (!model) throw new Error();
   const session = await model.create({signal});
   try {
-    const raw = await session.prompt(prompt(description, minutes), {signal, responseConstraint: schema});
+    const raw = await session.prompt(prompt(description, minutes, findings), {signal, responseConstraint: schema});
     const data = JSON.parse(raw);
     if (!fields.every(k => typeof data?.[k] === "string" && data[k].trim()) ||
       data.questions.trim().split(/\r?\n/).filter(Boolean).length < 3) throw new Error();

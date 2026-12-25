@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateWithDeepgram } from "./deepgram-generation.mjs";
 
-import { fields, schema, prompt } from "./assessment.mjs";
+import { fields, schema, prompt, maxFindings } from "./assessment.mjs";
 async function localModel(input, signal) {
   const cwd = await mkdtemp(join(tmpdir(), "rubricmill-"));
   try {
@@ -90,10 +90,16 @@ export function generationProvider() {
 
 let running = false;
 export async function generateAssessment(req, res) {
-  const { description, minutes } = req.body || {};
+  const { description, minutes, findings = [] } = req.body || {};
   if (typeof description !== "string" || description.trim().length < 30 || description.length > 12000 ||
       ![30, 45, 60, 90].includes(minutes)) {
     return res.status(400).json({ error: "Enter 30 to 12,000 characters and choose a time limit." });
+  }
+  if (!Array.isArray(findings) || findings.length > maxFindings || findings.some(finding =>
+    typeof finding?.title !== "string" || !finding.title.trim() || finding.title.length > 180 ||
+    typeof finding.excerpt !== "string" || !finding.excerpt.trim() || finding.excerpt.length > 280
+  )) {
+    return res.status(400).json({ error: "Select up to three research excerpts, then try again." });
   }
   if (!req.is("application/json") || (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)) {
     return res.sendStatus(403);
@@ -109,7 +115,7 @@ export async function generateAssessment(req, res) {
   res.once("close", () => controller.abort());
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(150000)]);
   try {
-    const result = await (api || localModel)(prompt(description.trim(), minutes), signal);
+    const result = await (api || localModel)(prompt(description.trim(), minutes, findings.map(({ title, excerpt }) => ({ title, excerpt }))), signal);
     const pack = { minutes };
     for (const key of fields) {
       if (typeof result[key] !== "string" || !result[key].trim()) throw new Error("Incomplete pack");
