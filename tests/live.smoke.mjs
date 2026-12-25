@@ -1,5 +1,21 @@
 import { test, expect } from "@playwright/test";
 
+test("live Exa role research returns source links and preserves the draft input", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto("https://rubricmill.vercel.app/builder");
+  const description = page.getByLabel("Job description", { exact: true });
+  await description.fill("Design a fictional hiring exercise for a warehouse team lead.");
+  await page.getByText("Research a job role", { exact: true }).click();
+  await page.getByLabel("Job title", { exact: true }).fill("Warehouse supervisor");
+  const request = page.waitForRequest(event => event.url().endsWith("/api/research") && event.method() === "POST");
+  await page.getByRole("button", { name: "Find sources" }).click();
+  expect((await request).postDataJSON()).toEqual({ role: "Warehouse supervisor" });
+  const firstSource = page.getByRole("list", { name: "Role research sources" }).getByRole("link").first();
+  await expect(firstSource).toHaveAttribute("href", /^https:\/\//, { timeout: 20000 });
+  await expect(description).toHaveValue("Design a fictional hiring exercise for a warehouse team lead.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
 test("live AI generates the candidate and interviewer documents", async ({ page }) => {
   const expectedProvider = process.env.RUBRIC_EXPECTED_GENERATION_PROVIDER;
   if (expectedProvider) {

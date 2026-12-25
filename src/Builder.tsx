@@ -1,4 +1,5 @@
 import { Dictation } from "./Dictation";
+import { RoleResearch } from "./RoleResearch";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Clipboard, FileDown, Clock3, FileText, FolderOpen, ListChecks, MessageSquareText, LoaderCircle, Printer, Save, Trash2 } from "lucide-react";
 import { defaultFields, makePack, exportPack, roleNames, roles, type Fields, type Pack, type Role } from "./packs";
@@ -219,6 +220,7 @@ export function Builder() {
           {error && <p role="alert">{error}</p>}
           <p className="privacy">{provider === "offline" ? "Cloud generation is unavailable. Edit a sample pack or use a browser with a ready on-device model." : provider === "checking" ? "Checking AI availability…" : provider === "device" ? "Generation runs on this device. Saving uploads your description and pack." : "Generation sends the description to " + provider + ". Omit confidential details."}</p>
         </form>
+        {hosted && <RoleResearch />}
         <div className="panel library">
           <h2><FolderOpen size={18} /> Saved drafts</h2>
           {syncError && <p role="alert">{syncError} <button type="button" className="mini-button" onClick={() => sync("GET")}>Reload library</button></p>}

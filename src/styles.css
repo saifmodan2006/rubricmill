@@ -340,3 +340,22 @@ th, td { padding: 7px; border-bottom: 1px solid var(--line); overflow-wrap: anyw
 .dictation { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; margin-top: -12px; }
 .dictation span { flex: 1 1 165px; font-size: .76rem; color: var(--muted); }
 .library [role=alert] { color: #a02215; }
+.role-research { min-width: 0; }
+.role-research summary { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 750; }
+.role-research summary::after { content: "+"; margin-inline-start: auto; }
+.role-research[open] summary::after { content: "−"; }
+.role-research summary::-webkit-details-marker { display: none; }
+.role-research form { display: grid; gap: 8px; margin-top: 16px; }
+.role-research label { font-size: .85rem; font-weight: 750; }
+.role-research form .button { justify-self: start; }
+.role-research p, .role-research small { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.role-research [role=alert] { color: #a02215; margin-top: 12px; }
+.role-research [role=status]:not(:empty) { margin-top: 12px; }
+.role-research ul { list-style: none; margin-top: 8px; padding: 0; }
+.role-research li { border-top: 1px solid var(--line); padding-block: 10px; }
+.role-research li a { display: block; color: var(--blue); font-weight: 750; overflow-wrap: anywhere; }
+.role-research li a:hover { text-decoration: underline; }
+@media (max-width: 840px) {
+  .role-research + .library { grid-row: 4; }
+  .role-research { grid-row: 3; }
+}

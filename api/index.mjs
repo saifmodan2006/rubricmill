@@ -98,6 +98,53 @@ async function transcribe(req, res) {
   res.json({text});
 }
 
+async function research(req, res, ip) {
+  const role = typeof req.body?.role === "string" ? req.body.role.trim() : "";
+  if (role.length < 3 || role.length > 100 || /[\r\n]/.test(role)) {
+    return res.status(400).json({error:"Enter a job title between 3 and 100 characters."});
+  }
+  const key = process.env.EXA_API_KEY?.trim();
+  if (!key) return res.status(503).json({error:"Role research is unavailable right now."});
+  if (!await withinLimit("research", ip, 8) || !await withinLimit("research", "global", 50)) {
+    return res.status(429).json({error:"Research limit reached. Try again later."});
+  }
+
+  try {
+    const response = await fetch("https://api.exa.ai/search", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      headers: {"x-api-key": key, "Content-Type": "application/json"},
+      body: JSON.stringify({
+        query: `Occupational guide for the job role ${JSON.stringify(role)}. Typical responsibilities, essential skills, and examples of work.`,
+        type: "auto",
+        numResults: 5,
+        contents: { highlights: true },
+      }),
+    });
+    if (!response.ok) {
+      console.warn("Exa search HTTP", response.status);
+      if (response.status === 429) return res.status(429).json({error:"Exa is busy. Try your search again later."});
+      return res.status(502).json({error:"Exa research is temporarily unavailable."});
+    }
+    const body = await response.json();
+    const sources = [];
+    const seen = new Set();
+    for (const item of Array.isArray(body.results) ? body.results : []) {
+      const url = URL.parse(item?.url);
+      if (url?.protocol !== "https:" || url.username || url.password || seen.has(url.href)) continue;
+      seen.add(url.href);
+      const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+      const excerpt = Array.isArray(item.highlights) ? item.highlights.find(value => typeof value === "string" && value.trim()) : "";
+      sources.push({title: title || url.hostname, url: url.href, domain: url.hostname, excerpt: excerpt?.trim().slice(0, 280) || ""});
+      if (sources.length === 5) break;
+    }
+    return res.json({sources});
+  } catch {
+    return res.status(502).json({error:"Exa research could not be completed. Try again."});
+  }
+}
+
 app.use(express.json({limit:"128kb"}));
 app.use(express.raw({type:"audio/*",limit:"3mb"}));
 app.use(async (req, res) => {
@@ -113,6 +160,7 @@ app.use(async (req, res) => {
     return drafts(req, res, req.method);
   }
   if (req.method !== "POST") return res.sendStatus(404);
+  if (route === "research") return research(req, res, ip);
   if (route === "leads") {
     const {email, source, website} = req.body || {};
     if (website) return res.sendStatus(204);
