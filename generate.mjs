@@ -81,6 +81,7 @@ async function deepseek(input, signal) {
 }
 
 export function generationProvider() {
+  if (process.env.ASSESSMENT_PROVIDER === "deepgram" && process.env.DEEPGRAM_API_KEY?.trim()) return "Deepgram";
   if (process.env.DEEPSEEK_API_KEY?.trim()) return "DeepSeek";
   if (process.env.OPENAI_API_KEY?.trim()) return "OpenAI";
   if (process.env.VERCEL && process.env.DEEPGRAM_API_KEY?.trim()) return "Deepgram";
