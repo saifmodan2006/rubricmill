@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 
 test("live AI generates the candidate and interviewer documents", async ({ page }) => {
+  const expectedProvider = process.env.RUBRIC_EXPECTED_GENERATION_PROVIDER;
+  if (expectedProvider) {
+    const response = await page.request.get("https://rubricmill.vercel.app/api/drafts");
+    expect(response.ok()).toBeTruthy();
+    expect(response.headers()["x-generation"]).toBe(expectedProvider);
+  }
   await page.goto("https://rubricmill.vercel.app/builder");
   await page.getByLabel("Job description").fill(
     "Podcast producer who schedules remote documentary interviews, edits episodes, and fact-checks transcripts before Friday."
