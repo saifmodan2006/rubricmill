@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+playwright-report/
+test-results/
+graphify-out/
+.env*
+.vercel/
+supabase/.temp/
+*.sqlite*
+market-review.html

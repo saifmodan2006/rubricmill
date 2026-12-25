@@ -1,0 +1,38 @@
+# RubricMill
+
+RubricMill is a validation site and AI assessment builder for AI-permitted take-homes.
+
+## Run locally
+
+Requires Node.js 24 or later.
+
+- `npm ci`
+- `npm run dev`
+- Open http://127.0.0.1:4173
+- For a production build, run `npm run build` and then `npm start`.
+
+The server binds to localhost by default. For self-hosting, use HTTPS, a persistent writable volume, and a reverse proxy with rate limits for signups. Set `PORT`, `BIND_HOST`, and `LEAD_DB` for the deployment environment. The default database is `data/leads.sqlite`. The public API accepts submissions only.
+
+On localhost, drafts are stored in the current browser. Copy or download the selected document as Markdown, or use the browser PDF print option. Pricing is an interest test. The site does not charge customers, send email, or create accounts.
+
+## Verify
+
+Run `npx playwright install chromium` once, then `npm test`. Tests run the production server on port 4174 with a separate temporary database.
+
+## AI generation
+
+The local builder uses the signed-in Codex CLI for structured text generation when neither DEEPSEEK_API_KEY nor OPENAI_API_KEY is configured. Use codex login before starting the server. On Windows the default is the npm installation in AppData. Set CODEX_BIN to an absolute executable path for other installations. The CLI runs in a fresh temporary directory in read-only mode with shell tools disabled. The service sends the description and time limit to OpenAI, allows one active generation and times out after 150 seconds.
+
+
+## Vercel deployment
+
+Use Node 24 and Vite with the rewrites in vercel.json. Set VITE_HOSTED=true at build time. All other configuration belongs in server-only variables. Redeploy after changing variables.
+
+- DEEPSEEK_API_KEY enables DeepSeek generation. DEEPSEEK_MODEL overrides deepseek-flash. OPENAI_API_KEY takes priority over Deepgram when DeepSeek is absent. The production deployment currently generates through Deepgram's managed GPT-4.1 mini on the existing Deepgram account. Without a cloud provider, the hosted builder checks for an already available browser LanguageModel and offers manual sample editing.
+- DEEPGRAM_API_KEY enables transcription. Audio goes to Deepgram on stop. RubricMill does not persist the recording. The transcript is editable and is included in the job description.
+- RUBRIC_DATABASE_URL points at a Supabase transaction pooler on port 6543 with TLS. Provision a dedicated login named rubricmill_app without admin or RLS bypass privileges. Apply db/schema.sql as an administrator. Use the restricted role with the pooler project suffix for the connection string.
+- When the database URL is unset, BLOB_READ_WRITE_TOKEN for a private Vercel Blob store enables pilot storage. Limits then apply per function instance only. Before switching, pause writes and import leads and drafts from the private store, retaining draft owner hashes and IDs. Setting the database URL switches reads and writes immediately. No automatic migration is performed.
+
+Draft access depends on a secure HttpOnly cookie lasting up to a year. Clearing the cookie loses access. The library is not an account and does not sync across devices. Set a retention schedule and provider usage caps before opening the pilot broadly.
+
+Run npm test for the local suite with mocked generation. Run npx playwright test --config playwright.live.mjs to create and remove a test draft on the public deployment. Verify inference separately with a fictional job description and inspect both documents.
