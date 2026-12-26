@@ -8,7 +8,8 @@ import { fields } from "../assessment.mjs";
 
 const app = express();
 app.disable("x-powered-by");
-const db = process.env.RUBRIC_DATABASE_URL && postgres(process.env.RUBRIC_DATABASE_URL, {
+const databaseUrl = process.env.RUBRIC_DEDICATED_DATABASE_URL || process.env.RUBRIC_DATABASE_URL;
+const db = databaseUrl && postgres(databaseUrl, {
   ssl: { ca: readFileSync(new URL("./supabase-ca.pem", import.meta.url)), rejectUnauthorized: true },
   prepare: false, max: 2, idle_timeout: 10, connect_timeout: 8,
 });
