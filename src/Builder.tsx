@@ -1,12 +1,14 @@
 import { Dictation } from "./Dictation";
 import { RoleResearch, type ResearchSource } from "./RoleResearch";
+import { Workspaces, type Workspace } from "./Workspaces";
+import { accountHeaders, supabase } from "./supabase";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Clipboard, FileDown, Clock3, FileText, FolderOpen, ListChecks, MessageSquareText, LoaderCircle, Printer, Save, Trash2 } from "lucide-react";
 import { defaultFields, makePack, exportPack, roleNames, roles, type Fields, type Pack, type Role } from "./packs";
 import { deviceReady, devicePack } from "./device";
 
 type Input = Pick<Fields, "description" | "minutes">;
-type Saved = { id: string; pack: Pack; fields: Input };
+type Saved = { id: string; pack: Pack; fields: Input; version?:number };
 type Audience = "candidate" | "interviewer";
 const hosted = import.meta.env.VITE_HOSTED === "true";
 const storageKey = "rubricmill:drafts:v1";
@@ -34,6 +36,8 @@ function initialFields(): Input {
 
 export function Builder() {
   const [fields, setFields] = useState(initialFields);
+  const [workspace, setWorkspace] = useState<Workspace>({kind:"browser"});
+  const workspaceRef = useRef(workspace);
   const [research, setResearch] = useState<ResearchSource[]>([]);
   const [pack, setPack] = useState<Pack | null>(null);
   const [packFields, setPackFields] = useState<Input>(fields);
@@ -49,6 +53,7 @@ export function Builder() {
     if (hosted) void sync("GET");
   }, []);
   const [active, setActive] = useState<string | null>(null);
+  const [version, setVersion] = useState<number>();
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -98,6 +103,7 @@ export function Builder() {
       setPack(result);
       setPackFields(fields);
       setActive(null);
+      setVersion(undefined);
       setAudience("candidate");
       setNotice("AI draft ready. Check the details before sharing.");
       focusOutput();
@@ -122,36 +128,65 @@ export function Builder() {
   }
 
   async function sync(method: "GET" | "PUT" | "DELETE", item?: Saved) {
+    const scope = workspaceRef.current;
     setSyncing(true);
     setSyncError("");
     try {
-      const response = await fetch("/api/drafts", {
-        method, headers: {"Content-Type":"application/json"},
-        body: item && JSON.stringify(method === "PUT" ? item : {id:item.id}),
+      const auth = scope.kind === "browser" ? undefined : await accountHeaders();
+      const response = await fetch(scope.kind === "team" ? "/api/drafts?team=" + encodeURIComponent(scope.id) : "/api/drafts", {
+        method, headers: {"Content-Type":"application/json",...auth},
+        body: item && JSON.stringify(method === "PUT" ? item : {id:item.id,version:item.version}),
       });
+      if (workspaceRef.current !== scope) return;
       if (method === "GET") {
         const online = response.headers.get("X-Generation") || "offline";
         setProvider(online === "offline" && await deviceReady() ? "device" : online);
       }
-      if (!response.ok) throw new Error();
+      if (!response.ok) {
+        const data = await response.json().catch(()=>({}));
+        throw new Error(data.error || "Couldn’t sync the library. Try again. You can still download a copy.");
+      }
       const list = await response.json();
+      if (workspaceRef.current !== scope) return;
       if (!Array.isArray(list)) throw new Error();
       setLibrary(list);
       if (method === "PUT" && item) {
         setActive(item.id);
-        setNotice("Draft saved to your private library.");
+        setVersion(list.find((entry:Saved)=>entry.id===item.id)?.version);
+        setNotice(scope.kind === "team" ? "Draft saved to your team library." : "Draft saved to your private library.");
       }
       if (method === "DELETE" && item?.id === active) setActive(null);
-    } catch {
+    } catch (cause) {
+      if (workspaceRef.current !== scope) return;
       if (method === "GET") setProvider(current => current === "checking" ? "offline" : current);
-      setSyncError("Couldn’t sync the library. Check cookies and retry. You can still download a copy.");
-    } finally { setSyncing(false); }
+      setSyncError(cause instanceof Error && cause.message || "Couldn’t sync the library. Try again.");
+    } finally { if (workspaceRef.current === scope) setSyncing(false); }
   }
 
-  function save() {
+  function changeWorkspace(scope: Workspace) {
+    const previous = workspaceRef.current;
+    if (previous.kind === scope.kind &&
+      (previous.kind === "browser" || (scope.kind !== "browser" && previous.user === scope.user &&
+        (previous.kind !== "team" || (scope.kind === "team" && previous.id === scope.id))))) return;
+    if (previous.kind !== "browser" && (scope.kind === "browser" || scope.user !== previous.user)) {
+      pending.current?.abort();
+      setPack(null);
+      setFields(initialFields());
+      setResearch([]);
+    }
+    workspaceRef.current = scope;
+    setWorkspace(scope);
+    setLibrary([]);
+    setActive(null);
+    setVersion(undefined);
+    setNotice("");
+    void sync("GET");
+  }
+
+  function save(copy = false) {
     if (!pack) return;
-    const id = active || crypto.randomUUID();
-    if (hosted) return void sync("PUT", { id, pack, fields: packFields });
+    const id = !copy && active || crypto.randomUUID();
+    if (hosted) return void sync("PUT", { id, pack, fields: packFields, version:copy ? undefined : version });
     if (persist([{ id, pack, fields: packFields }, ...library.filter((item) => item.id !== id)], "Draft saved in this browser.")) setActive(id);
   }
 
@@ -162,6 +197,7 @@ export function Builder() {
     setPackFields(item.fields);
     setResearch([]);
     setActive(item.id);
+    setVersion(item.version);
     setAudience("candidate");
     setNotice("Saved draft opened.");
     focusOutput();
@@ -226,10 +262,12 @@ export function Builder() {
           <p className="privacy">{provider === "offline" ? "Cloud generation is unavailable. Edit a sample pack or use a browser with a ready on-device model." : provider === "checking" ? "Checking AI availability…" : provider === "device" ? "Generation runs on this device. Saving uploads your description and pack." : "Generation sends the description to " + provider + ". Omit confidential details."}</p>
         </form>
         {hosted && <RoleResearch selected={research} setSelected={setResearch} locked={busy} />}
+        {hosted && supabase && <Workspaces workspace={workspace} onChange={changeWorkspace} disabled={busy || syncing} />}
         <div className="panel library">
           <h2><FolderOpen size={18} /> Saved drafts</h2>
           {syncError && <p role="alert">{syncError} <button type="button" className="mini-button" onClick={() => sync("GET")}>Reload library</button></p>}
-          {hosted && <p>Cloud drafts are linked to this browser for up to a year. Clearing cookies removes access.</p>}
+          {hosted && <p>{workspace.kind === "browser" ? "Cloud drafts are linked to this browser for up to a year. Clearing cookies removes access." :
+            workspace.kind === "team" ? "Members of the selected team can open and edit these drafts." : "Personal drafts follow your account across devices."}</p>}
           {syncing ? <p>Syncing drafts…</p> : library.length === 0 ? <p>{!syncError && "No saved drafts yet."}</p> : <ul>{library.map((item) => <li key={item.id}>
             <button type="button" className="mini-button" disabled={busy || dictating || syncing} onClick={() => load(item)}>{item.pack.title}</button>
             <button type="button" className="icon-button" aria-label={`Remove ${item.pack.title}`} onClick={() => {
@@ -241,7 +279,7 @@ export function Builder() {
         </div>
       </div>
       <section className={pack && !busy ? "panel pack-panel" : "panel pack-panel waiting"} aria-labelledby="pack-heading">
-        <div className="panel-heading"><h2 id="pack-heading" ref={output} tabIndex={-1}>Assessment pack</h2>{pack && !busy && <button className="mini-button" type="button" disabled={syncing || !pack.title.trim()} onClick={save}><Save size={16} /> Save draft</button>}</div>
+        <div className="panel-heading"><h2 id="pack-heading" ref={output} tabIndex={-1}>Assessment pack</h2>{pack && !busy && <button className="mini-button" type="button" disabled={syncing || !pack.title.trim()} onClick={()=>save()}><Save size={16} /> Save draft</button>}</div>
         <p className="builder-notice" role="status">{notice}</p>
         {pack && !busy ? <>
           <div className="segment" role="group" aria-label="Document to edit">
@@ -251,6 +289,7 @@ export function Builder() {
           <label className="pack-title">Pack title<input value={pack.title} maxLength={100} onChange={(event) => setPack({ ...pack, title: event.target.value })} /></label>
           <div className="editor-fields">{editing[audience].map(([key, label]) => <label key={key}>{label}<textarea rows={Math.min(16, pack[key].split("\n").reduce((sum, line) => sum + Math.ceil(line.length / 60) + 1, 1))} value={pack[key]} onChange={(event) => setPack({ ...pack, [key]: event.target.value })} /></label>)}</div>
           <div className="export-actions">
+            {workspace.kind !== "browser" && active && <button className="button button-outline" type="button" disabled={syncing || !pack.title.trim()} onClick={()=>save(true)}>Save a copy</button>}
             <button className="button button-outline" type="button" onClick={copy}><Clipboard size={17} /> Copy Markdown</button>
             <button className="button button-outline" type="button" onClick={download}><FileDown size={17} /> Download</button>
             <button className="button button-outline" type="button" onClick={() => window.print()}><Printer size={17} /> Print / PDF</button>
@@ -268,6 +307,8 @@ export function Builder() {
             const sample = {role:exampleRole, title:profile.title, description:profile.brief, minutes:fields.minutes};
             setPack(makePack(sample));
             setPackFields({description:profile.title + "\n" + profile.brief, minutes:fields.minutes});
+            setActive(null);
+            setVersion(undefined);
             setNotice("Sample pack · Your job description was not used.");
             setError("");
             focusOutput();

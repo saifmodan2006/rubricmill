@@ -5,10 +5,12 @@ import { randomBytes, createHash } from "node:crypto";
 import express from "express";
 import { generateAssessment, generationProvider } from "../generate.mjs";
 import { fields } from "../assessment.mjs";
+import { accountId, teams, validId } from "../accounts.mjs";
 
 const app = express();
 app.disable("x-powered-by");
-const databaseUrl = process.env.RUBRIC_DEDICATED_DATABASE_URL || process.env.RUBRIC_DATABASE_URL;
+const projectDatabase = process.env.RUBRIC_PROJECT_DATABASE_URL;
+const databaseUrl = projectDatabase || process.env.RUBRIC_DEDICATED_DATABASE_URL || process.env.RUBRIC_DATABASE_URL;
 const db = databaseUrl && postgres(databaseUrl, {
   ssl: { ca: readFileSync(new URL("./supabase-ca.pem", import.meta.url)), rejectUnauthorized: true },
   prepare: false, max: 2, idle_timeout: 10, connect_timeout: 8,
@@ -53,14 +55,20 @@ async function blobDrafts(req, res, owner, method) {
 
 async function drafts(req, res, method) {
   res.set("X-Generation", generationProvider());
+  const teamId = req.query.team;
+  const authenticatedScope = Boolean(req.headers.authorization || teamId);
+  if (teamId !== undefined && !validId(teamId)) return res.sendStatus(400);
+  if (authenticatedScope && !projectDatabase) return res.sendStatus(503);
+  const userId = authenticatedScope ? await accountId(req) : null;
+  if (authenticatedScope && !userId) return res.status(401).json({error:"Sign in to open these drafts."});
   const token = req.headers.cookie?.match(/(?:^|;\s*)__Host-rubric=([a-f0-9]{64})(?:;|$)/)?.[1];
   const session = token || randomBytes(32).toString("hex");
-  const owner = hash(session);
-  if (!token) res.cookie("__Host-rubric", session, {
+  const owner = teamId ? "team:" + teamId : userId ? "user:" + userId : hash(session);
+  if (!token && !authenticatedScope) res.cookie("__Host-rubric", session, {
     secure: true, httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000000,
   });
-  const { id, pack, fields: input } = req.body || {};
-  if (method !== "GET" && !token) return res.status(409).json({error:"Enable cookies to save drafts."});
+  const { id, pack, fields: input, version } = req.body || {};
+  if (method !== "GET" && !token && !authenticatedScope) return res.status(409).json({error:"Enable cookies to save drafts."});
   if (method !== "GET" && !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) {
     return res.status(400).json({error:"Invalid draft ID."});
   }
@@ -69,6 +77,34 @@ async function drafts(req, res, method) {
     return res.status(400).json({error:"Check the draft title and contents."});
   }
   if (!db) return blobDrafts(req, res, owner, method);
+  if (authenticatedScope) {
+    const result = await db.begin(async sql => {
+      if (teamId) {
+        const [member] = await sql`select 1 from rubricmill.team_members where team_id=${teamId} and user_id=${userId}`;
+        if (!member) return { forbidden:true };
+      }
+      await sql`select set_config('rubricmill.owner_id', ${owner}, true)`;
+      if (method === "PUT" || method === "DELETE") {
+        if (method === "PUT" && version === undefined) {
+          const rows = await sql`insert into rubricmill.drafts(owner_id,id,content)
+            values (${owner},${id},${sql.json({id,pack,fields:input})}) on conflict do nothing returning id`;
+          if (!rows.length) return { conflict:true };
+        } else {
+          if (!Number.isSafeInteger(version) || version < 1) return { conflict:true };
+          const rows = method === "PUT"
+            ? await sql`update rubricmill.drafts set content=${sql.json({id,pack,fields:input})},
+                version=version+1, updated_at=now() where owner_id=${owner} and id=${id} and version=${version} returning id`
+            : await sql`delete from rubricmill.drafts where owner_id=${owner} and id=${id} and version=${version} returning id`;
+          if (!rows.length) return { conflict:true };
+        }
+      }
+      const list = await sql`select content, version from rubricmill.drafts where owner_id=${owner} order by updated_at desc`;
+      return { list:list.map(row => ({...row.content, version:row.version})) };
+    });
+    if (result.forbidden) return res.status(403).json({error:"You do not have access to this team."});
+    if (result.conflict) return res.status(409).json({error:"This draft changed. Reload the library and save a copy if you want to keep your edits."});
+    return res.json(result.list);
+  }
   const list = await db.begin(async sql => {
     await sql`select set_config('rubricmill.owner_id', ${owner}, true)`;
     if (method === "PUT") {
@@ -175,6 +211,7 @@ app.use(async (req, res) => {
   const ip = req.headers["x-real-ip"] || req.ip;
 
   if (route === "health" && req.method === "GET") return health(res);
+  if (route === "teams" && ["GET","POST"].includes(req.method)) return teams(req, res, db, withinLimit, ip);
   if (route === "drafts" && ["GET","PUT","DELETE"].includes(req.method)) {
 
     if (req.method !== "GET" && !await withinLimit("save", ip, 120)) return res.sendStatus(429);

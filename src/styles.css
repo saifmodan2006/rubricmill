@@ -356,10 +356,23 @@ th, td { padding: 7px; border-bottom: 1px solid var(--line); overflow-wrap: anyw
 .role-research li a { display: block; color: var(--blue); font-weight: 750; overflow-wrap: anywhere; }
 .role-research li a:hover { text-decoration: underline; }
 .research-count, .research-selection { color: var(--muted); font-size: .8rem; }
+.workspaces { min-width: 0; }
+.workspaces summary { display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:750; }
+.workspaces summary::after { content:"+"; margin-inline-start:auto; }
+.workspaces[open] summary::after { content:"−"; }
+.workspaces p, .workspaces label { font-size:.85rem; overflow-wrap:anywhere; }
+.workspaces p { margin-block:9px; }
+.workspaces form { display:grid; gap:8px; margin-top:10px; }
+.workspaces label { display:grid; gap:5px; font-weight:700; }
+.workspaces button { justify-self:start; }
+.workspaces [role=alert] { color:#a02215; }
+.workspaces .invite-controls { border-top:1px solid var(--line); }
 .research-selection { margin-top: 10px; }
 .role-research .research-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
 .role-research .research-checkbox input { width: 17px; height: 17px; min-height: 0; flex: none; margin: 0; padding: 0; accent-color: var(--blue); }
 @media (max-width: 840px) {
   .role-research + .library { grid-row: 4; }
+  .workspaces { grid-row: 4; }
+  .workspaces + .library { grid-row: 5; }
   .role-research { grid-row: 3; }
 }

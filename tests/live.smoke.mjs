@@ -1,4 +1,84 @@
 import { test, expect } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { randomBytes } from "node:crypto";
+
+test("live Supabase sign-in and team draft permissions", async ({ page, request }) => {
+  const { RUBRIC_QA_ADMIN_KEY, RUBRIC_QA_SUPABASE_URL, RUBRIC_QA_PUBLIC_KEY, RUBRIC_QA_TEAM_NAME } = process.env;
+  test.skip(!RUBRIC_QA_ADMIN_KEY || !RUBRIC_QA_SUPABASE_URL || !RUBRIC_QA_PUBLIC_KEY || !RUBRIC_QA_TEAM_NAME,
+    "Temporary credentials for the dedicated Supabase project are required.");
+  test.setTimeout(120000);
+  const authOptions = {auth:{persistSession:false,autoRefreshToken:false}};
+  const admin = createClient(RUBRIC_QA_SUPABASE_URL,RUBRIC_QA_ADMIN_KEY,authOptions);
+  const auth = createClient(RUBRIC_QA_SUPABASE_URL,RUBRIC_QA_PUBLIC_KEY,authOptions);
+  const base = "https://rubricmill.vercel.app";
+  const users = [];
+  try {
+    for (const name of ["owner", "member", "outsider"]) {
+      const email = `rubricmill-qa-${name}-${crypto.randomUUID()}@example.com`;
+      const password = "Qa1!" + randomBytes(24).toString("hex");
+      const created = await admin.auth.admin.createUser({email,password,email_confirm:true});
+      expect(created.error?.message).toBeUndefined();
+      users.push({id:created.data.user.id,email,password});
+    }
+    const [owner,member,outsider] = users;
+    async function login(user) {
+      const result = await auth.auth.signInWithPassword({email:user.email,password:user.password});
+      expect(result.error?.message).toBeUndefined();
+      return {Authorization:"Bearer " + result.data.session.access_token};
+    }
+    const ownerHeaders = await login(owner);
+    const memberHeaders = await login(member);
+    const outsiderHeaders = await login(outsider);
+
+    await page.goto(base + "/builder");
+    await page.getByText("Account and teams",{exact:true}).click();
+    await page.getByLabel("Email",{exact:true}).fill(owner.email);
+    await page.getByLabel("Password",{exact:true}).fill(owner.password);
+    await page.getByRole("button",{name:"Sign in",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign out",exact:true})).toBeVisible();
+    await page.getByLabel("New team name").fill(RUBRIC_QA_TEAM_NAME);
+    await page.getByRole("button",{name:"Create team",exact:true}).click();
+    const select = page.getByLabel("Draft workspace");
+    const option = select.getByRole("option",{name:RUBRIC_QA_TEAM_NAME,exact:true});
+    await expect(option).toHaveCount(1);
+    const team = await option.getAttribute("value");
+    await expect(select).toHaveValue(team);
+
+    await page.getByRole("button",{name:"Generate invite code"}).click();
+    const invite = page.getByLabel("Generated invite code");
+    await expect(invite).toHaveValue(/^[a-f0-9]{32}$/);
+    const code = await invite.inputValue();
+    const path = base + "/api/drafts?team=" + team;
+    expect((await request.get(path,{headers:memberHeaders})).status()).toBe(403);
+    expect((await request.get(path,{headers:outsiderHeaders})).status()).toBe(403);
+    expect((await request.get(path)).status()).toBe(401);
+    expect((await request.post(base+"/api/teams",{headers:memberHeaders,data:{action:"join",code}})).status()).toBe(200);
+    expect((await request.post(base+"/api/teams",{headers:memberHeaders,data:{action:"invite",teamId:team}})).status()).toBe(403);
+
+    await page.getByRole("button",{name:"Edit marketing sample"}).click();
+    await page.getByRole("button",{name:"Save draft",exact:true}).click();
+    await expect(page.getByText("Draft saved to your team library.")).toBeVisible();
+    const docs = await (await request.get(path,{headers:memberHeaders})).json();
+    expect(docs).toHaveLength(1);
+    const edit = { ...docs[0], pack:{...docs[0].pack,title:"Team revision"} };
+    expect((await request.put(path,{headers:memberHeaders,data:edit})).status()).toBe(200);
+    expect((await request.put(path,{headers:ownerHeaders,data:docs[0]})).status()).toBe(409);
+    const privateDocs = await (await request.get(base+"/api/drafts",{headers:ownerHeaders})).json();
+    expect(privateDocs).toEqual([]);
+    expect((await request.post(base+"/api/teams",{headers:ownerHeaders,data:{action:"revoke",teamId:team}})).status()).toBe(204);
+    expect((await request.post(base+"/api/teams",{headers:outsiderHeaders,data:{action:"join",code}})).status()).toBe(404);
+    expect((await request.post(base+"/api/teams",{headers:memberHeaders,data:{action:"leave",teamId:team}})).status()).toBe(200);
+    expect((await request.get(path,{headers:memberHeaders})).status()).toBe(403);
+
+    const [updated] = await (await request.get(path,{headers:ownerHeaders})).json();
+    expect(updated.pack.title).toBe("Team revision");
+    expect((await request.delete(path,{headers:ownerHeaders,data:{id:updated.id,version:updated.version}})).status()).toBe(200);
+    await page.getByRole("button",{name:"Sign out",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Sign in",exact:true})).toBeVisible();
+  } finally {
+    for (const user of users) await admin.auth.admin.deleteUser(user.id);
+  }
+});
 
 test("live Exa findings can be selected and used in generation", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
