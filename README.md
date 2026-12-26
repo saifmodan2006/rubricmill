@@ -39,3 +39,5 @@ Use Node 24 and Vite with the rewrites in vercel.json. Set VITE_HOSTED=true at b
 Draft access depends on a secure HttpOnly cookie lasting up to a year. Clearing the cookie loses access. The library is not an account and does not sync across devices. Set a retention schedule and provider usage caps before opening the pilot broadly.
 
 Run npm test for the local suite with mocked generation. Run npx playwright test --config playwright.live.mjs to create and remove a test draft on the public deployment. Verify inference separately with a fictional job description and inspect both documents.
+
+The RubricMill production health workflow checks the public pages and the database every two hours. Its readiness endpoint checks that the application can reach its database and has provider credentials configured. It makes no billable provider requests. Run the live smoke suite to check actual inference.

@@ -146,6 +146,25 @@ async function research(req, res, ip) {
   }
 }
 
+async function health(res) {
+  const providersConfigured = generationProvider() !== "offline" &&
+    Boolean(process.env.DEEPGRAM_API_KEY?.trim() && process.env.EXA_API_KEY?.trim());
+  if (!db || !providersConfigured) {
+    return res.status(503).json({ status: "unavailable" });
+  }
+  try {
+    await db.begin(async sql => {
+      await sql`set local statement_timeout = '3s'`;
+      await sql`select 1 from rubricmill.drafts limit 0`;
+      await sql`select 1 from rubricmill.usage limit 0`;
+    });
+    return res.json({ status: "ok" });
+  } catch (error) {
+    console.error("Database readiness check failed", error.code || error.name);
+    return res.status(503).json({ status: "unavailable" });
+  }
+}
+
 app.use(express.json({limit:"128kb"}));
 app.use(express.raw({type:"audio/*",limit:"3mb"}));
 app.use(async (req, res) => {
@@ -155,6 +174,7 @@ app.use(async (req, res) => {
   const route = action === "index" || !action ? req.query.action : action;
   const ip = req.headers["x-real-ip"] || req.ip;
 
+  if (route === "health" && req.method === "GET") return health(res);
   if (route === "drafts" && ["GET","PUT","DELETE"].includes(req.method)) {
 
     if (req.method !== "GET" && !await withinLimit("save", ip, 120)) return res.sendStatus(429);

@@ -1,0 +1,33 @@
+name: RubricMill production health
+
+on:
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rubricmill-production-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public pages and database readiness
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://rubricmill.vercel.app
+          for path in / /builder; do
+            page=$(curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 3 "$base$path")
+            if [[ "$page" != *RubricMill* ]]; then
+              echo "::error::Unexpected page content at $path"
+              exit 1
+            fi
+          done
+          health=$(curl --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 3 "$base/api/health")
+          jq -e '.status == "ok"' <<< "$health" >/dev/null
+          echo "RubricMill home page, builder, and database readiness are reachable."
