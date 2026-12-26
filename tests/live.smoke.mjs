@@ -17,7 +17,10 @@ test("live Exa findings can be selected and used in generation", async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   const row = results.getByRole("listitem").filter({has: page.getByRole("checkbox", {name: /Use this finding/})}).first();
   const selection = row.getByRole("checkbox");
-  const finding = { title: (await row.getByRole("link").innerText()).trim(), excerpt: (await row.locator("p").innerText()).trim() };
+  const finding = {
+    title: (await row.getByRole("link").textContent()).trim(),
+    excerpt: (await row.locator("p").textContent()).trim(),
+  };
   await selection.check();
   await expect(page.getByText("1 research finding selected for generation.")).toBeVisible();
   await page.getByRole("button", { name: "Clear selected findings" }).click();
