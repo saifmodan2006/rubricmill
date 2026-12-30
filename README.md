@@ -42,3 +42,9 @@ Browser drafts depend on a secure HttpOnly cookie lasting up to a year. Clearing
 Run npm test for the local suite with mocked generation. Run npx playwright test --config playwright.live.mjs to create and remove a test draft on the public deployment. Verify inference separately with a fictional job description and inspect both documents.
 
 The RubricMill production health workflow checks the public pages and the database every two hours. Its readiness endpoint checks that the application can reach its database and has provider credentials configured. It makes no billable provider requests. Run the live smoke suite to check actual inference.
+
+## Open source
+
+RubricMill is available under the MIT License. Pull requests run the local build and Playwright suite in GitHub Actions; those checks need no API credentials. The separate production health workflow checks the deployed site and database readiness without making paid AI requests.
+
+AI generation, role research, transcription, sign-in, and hosted storage use optional provider credentials supplied at runtime. For your own deployment, configure secrets in your hosting provider (for example, Vercel), never in the repository or GitHub Actions. The browser Supabase URL and publishable key are public configuration, not server credentials. See the setup details below before enabling a provider.
